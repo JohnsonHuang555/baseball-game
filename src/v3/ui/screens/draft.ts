@@ -22,7 +22,7 @@ export function cardHtml(s: RunState, c: Card, selected: string | null): string 
   return `<button class="card draft-card ${on ? 'sel' : ''}" data-act="select" data-id="${esc(c.id)}" aria-pressed="${on}">
     <div class="art" style="border-color:${RAR[c.rarity]}">${art}<span class="kind">${KIND[c.kind]}</span></div>
     <div class="grow body">
-      <div class="row"><b class="ttl">${esc(c.title)}</b><span class="scope ${c.scope}">${c.scope === 'run' ? '整趟有效' : '只有本場'}</span></div>
+      <div class="row">${on ? '<span class="picked-tag">✓ 已選</span>' : ''}<b class="ttl">${esc(c.title)}</b><span class="scope ${c.scope}">${c.scope === 'run' ? '整趟有效' : '只有本場'}</span></div>
       ${stats ? `<div class="stats">${esc(stats)}</div>` : ''}
       <div class="help"><b>主要影響</b> ${esc(c.help)}</div>
       <div class="chips">${chips.join('')}</div>
@@ -36,9 +36,9 @@ export function draftScreen(s: RunState, selected: string | null): string {
   const opp = opponentFor(s.stage)
   return `<section class="screen draft" data-screen="draft">
     <div class="head"><h2>三選一</h2><span class="sub">本關對手：<b class="opp">${esc(opp.name)}</b>（${esc(opp.style)}）・${esc(opp.threat)}</span></div>
-    <div class="cards">${s.draft!.cards.map((c) => cardHtml(s, c, selected)).join('')}</div>
+    <div class="cards${selected ? " draft-cards-dim" : ""}">${s.draft!.cards.map((c) => cardHtml(s, c, selected)).join('')}</div>
     <details class="more mobile-only"><summary>目前的連攜</summary>${synergyList(lineupOf(s), { compact: true })}</details>
     <div class="legend">綠＝會啟動或升級　紅＝會失去　灰＝人數增加但還沒啟動／放錯位置沒作用</div>
-    <div class="actions"><button class="btn primary" data-act="pick" ${selected ? '' : 'disabled'}>${selected ? '選擇這張卡' : '先點一張卡'}</button></div>
+    <div class="actions"><button class="btn primary" data-act="pick" ${selected ? '' : 'disabled'}>${selected ? '確定選擇「' + esc(s.draft!.cards.find((c) => c.id === selected)?.title ?? '') + '」' : '先點一張卡'}</button></div>
   </section>`
 }

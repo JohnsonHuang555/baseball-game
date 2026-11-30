@@ -66,16 +66,20 @@ describe('V3 畫面流程', () => {
     await click('[data-act="new"]'); await click('[data-act="select"]'); await click('[data-act="pick"]')
     await click('[data-act="start"]')
     expect(app.view()).toBe('battle')
-    expect(root.querySelector('[data-act="speed"]')!.textContent).toBe('×1')
-    await click('[data-act="speed"]')
-    expect(root.querySelector('[data-act="speed"]')!.textContent).toBe('×2')
+    expect(root.querySelector('[data-speed="1"]')!.getAttribute('aria-pressed')).toBe('true')
+    await click('[data-speed="2"]')
+    expect(root.querySelector('[data-speed="2"]')!.getAttribute('aria-pressed')).toBe('true')
+    await click('[data-act="pause"]')
+    expect(root.querySelector('[data-act="pause"]')!.getAttribute('aria-pressed')).toBe('true')
+    await click('[data-act="pause"]')
+    expect(root.querySelector('[data-act="pause"]')!.getAttribute('aria-pressed')).toBe('false')
     await click('[data-act="skip"]')
-    expect(root.querySelector('.beat.final')).not.toBeNull()
+    expect(root.querySelector('.cap-title.final')).not.toBeNull()
     await click('[data-act="finish"]')
     expect(app.view()).toBe('result')
     const s = saved()
     expect(s.records).toHaveLength(1)
-    expect(root.querySelector('.banner .score')!.textContent!.replace(/\s/g, '')).toBe(s.records[0].us + ':' + s.records[0].them)
+    expect(root.querySelector('.hero .score')!.textContent!.replace(/\s/g, '')).toBe(s.records[0].us + ':' + s.records[0].them)
     expect(root.textContent).toContain('得分來源')
     expect(root.textContent).toContain('失分原因')
     // 舊的按鈕（例如另一個分頁）再按一次結算：被擋下、紀錄不變
@@ -98,14 +102,14 @@ describe('V3 畫面流程', () => {
   it('重新整理：從標題「繼續征途」回到同一個畫面；比賽中離開會重建同一場比賽', async () => {
     await click('[data-act="new"]'); await click('[data-act="select"]'); await click('[data-act="pick"]'); await click('[data-act="start"]')
     await click('[data-act="skip"]')
-    const final = root.querySelector('.beat.final')!.textContent
+    const final = root.querySelector('.battle')!.textContent
     mount()
     expect(app.view()).toBe('title')
     expect(root.textContent).toContain('繼續征途')
     await click('[data-act="resume"]')
     expect(app.view()).toBe('battle')
     await click('[data-act="skip"]')
-    expect(root.querySelector('.beat.final')!.textContent).toBe(final)
+    expect(root.querySelector('.battle')!.textContent).toBe(final)
   })
 
   it('壞掉的存檔：標題顯示警告，開始新征途會先備份', async () => {
@@ -223,5 +227,32 @@ describe('V3 畫面流程', () => {
       expect(() => mount()).not.toThrow()
       expect(root.querySelector('.warn')!.textContent).toContain('存檔無法讀取')
     }
+  })
+
+  it('離開比賽畫面（結算、回標題、卸載）時清掉播放計時器，不在背景繼續播放', async () => {
+    const live = new Set<number>()
+    let id = 0
+    app.destroy(); root.innerHTML = ''
+    app = mountV3(root, { storage: store, locks, newSeed: () => 2024, watchStorage: false, setTimer: () => { live.add(++id); return id }, clearTimer: (h) => { live.delete(h as number) } })
+    await click('[data-act="new"]'); await click('[data-act="select"]'); await click('[data-act="pick"]'); await click('[data-act="start"]')
+    expect(live.size).toBe(1)
+    await click('[data-act="home"]')
+    expect(live.size).toBe(0)
+    await click('[data-act="resume"]')
+    expect(live.size).toBe(1)
+    await click('[data-act="skip"]')
+    expect(live.size).toBe(0)
+    await click('[data-act="finish"]')
+    expect(app.view()).toBe('result')
+    expect(live.size).toBe(0)
+    await click('[data-act="next"]')
+    if (app.view() === 'prep') { await click('[data-act="start"]'); expect(live.size).toBe(1); app.destroy(); expect(live.size).toBe(0) }
+  })
+
+  it('比賽畫面重畫（例如顯示提示）不會從頭播放', async () => {
+    await click('[data-act="new"]'); await click('[data-act="select"]'); await click('[data-act="pick"]'); await click('[data-act="start"]')
+    await click('[data-act="skip"]')
+    app.render()
+    expect(root.querySelector('[data-act="finish"]')).not.toBeNull()
   })
 })
