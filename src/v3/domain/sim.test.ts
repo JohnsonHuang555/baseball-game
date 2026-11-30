@@ -73,6 +73,20 @@ describe('反事實：只有真的改變結果才算「造成」', () => {
     }
   })
 
+  it('被證明的連攜只會讓擁有它的一方變好：防守連攜不會「造成」對手安打，進攻連攜不會「造成」我方被三振或出局', () => {
+    let adverse = 0, relevant = 0
+    for (const team of [START, ...Object.values(FLOWS)]) for (let o = 0; o < 3; o++) for (const r of many(team, o, 200)) {
+      adverse += r.adverse
+      for (const e of r.events) {
+        if (e.proven.length || e.boosted.length) relevant++
+        if (e.offense === 'them' && e.proven.length && e.kind !== 'steal') expect(['single', 'double', 'triple', 'hr', 'infieldhit', 'error'], e.text).not.toContain(e.kind)
+        if (e.offense === 'us' && e.proven.some((k) => k !== 'clutch')) expect(['k', 'out', 'dp', 'robbed', 'caught'], e.text).not.toContain(e.kind)
+      }
+    }
+    // 拿掉連攜反而比較好的情況很少（例：選球把三振變成雙殺），這些不宣稱任何因果
+    expect(adverse / relevant).toBeLessThan(0.03)
+  })
+
   it('每一分的連攜歸因都來自被證明的事件：歸因的連攜在那位跑者的路上至少被證明一次', () => {
     for (const r of many(FLOWS.speed, 2, 300)) for (const run of r.runs.filter((x) => x.side === 'us')) {
       for (const k of run.synergies) {

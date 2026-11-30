@@ -73,6 +73,8 @@ export interface MatchResult {
   events: MatchEvent[]
   runs: RunRecord[]
   tiers: SynergyCounts
+  /** 拿掉連攜後結果反而比較好的打席數（不宣稱因果；平衡報告用） */
+  adverse: number
 }
 
 // ---- 亂數 ----
@@ -156,10 +158,12 @@ function resolvePlate(ctx: PlateCtx, d: readonly number[], t: SynergyCounts, env
   if (isUs && batter.id === 'megane' && env.star2('megane')) pK *= 0.8
   const pBB = isUs && t.eye > 0 ? SYNERGY_PARAMS.eye.walk : RULES.walk
   const pH = clamp(RULES.hit.base + RULES.hit.slope * diff, RULES.hit.min, RULES.hit.max)
+  pK = Math.min(pK, 1 - pBB - pH)
   const [r, rType, rHr, rDef, rGround, rOut] = d
+  // 區間由壞到好排列並錨定兩端：[三振 | 出局 | 保送 | 安打]。連攜只會移動相鄰的邊界，
+  // 所以拿掉一個連攜時，結果只會往一個方向變（例：投捕搭檔只會把「出局」變「三振」，不會把出局變安打）
   if (r < pK) return { kind: 'k', outs: 1, advance: 'none' }
-  if (r < pK + pBB) return { kind: 'bb', outs: 0, advance: 'walk' }
-  if (r < pK + pBB + pH) {
+  if (r >= 1 - pH) {
     let pX = clamp(RULES.extraBase.base + RULES.extraBase.slope * (bat - 5), RULES.extraBase.min, RULES.extraBase.max)
     if (isUs && batter.id === 'tora' && env.star2('tora') && ctx.bases.some(Boolean)) pX += 0.15
     if (isUs && t.power >= 1 && batter.tags.includes('power')) pX += SYNERGY_PARAMS.power.taggedExtraBase
@@ -182,6 +186,7 @@ function resolvePlate(ctx: PlateCtx, d: readonly number[], t: SynergyCounts, env
     }
     return { kind: 'single', outs: 0, advance: 1 }
   }
+  if (r >= 1 - pH - pBB) return { kind: 'bb', outs: 0, advance: 'walk' }
   const ground = rGround < RULES.groundShare
   if (isUs && ground) {
     const pErr = env.opp.errors ? env.opp.errors + (t.speed > 0 ? SYNERGY_PARAMS.speed.errorBonus : 0) : 0
@@ -232,6 +237,8 @@ function applyPlan(plan: Plan, bases: BaseState, batter: Runner): { bases: BaseS
 }
 
 const occupancy = (b: BaseState): Bases => [!!b[0], !!b[1], !!b[2]]
+/** 進攻方的局面價值：得分最重要，其次是出局數，再來是跑者推進 */
+const value = (outs: number, o: { bases: BaseState; scored: Runner[] }) => o.scored.length * 10 - outs * 3 + o.bases.reduce((a, r, i) => a + (r ? i + 1 : 0), 0)
 const signature = (plan: Plan, out: { bases: BaseState; scored: Runner[] }) =>
   [plan.kind, plan.outs, out.scored.map((r) => r.key).sort().join(','), out.bases.map((r) => (r ? r.key : '-')).join(',')].join('|')
 
@@ -267,6 +274,7 @@ export function simulate(team: Lineup, opp: Opponent, seed: number): MatchResult
   const next = { us: 0, them: 0 }
   let runnerKey = 0
   let ignited = false
+  let adverse = 0
 
   const push = (e: Omit<MatchEvent, 'index' | 'us' | 'them'>) => {
     const ev = { ...e, index: events.length, us: score.us, them: score.them } as MatchEvent
@@ -306,11 +314,18 @@ export function simulate(team: Lineup, opp: Opponent, seed: number): MatchResult
         const boosted: SynergyId[] = []
         let counterfactual: string | null = null
         const credited = new Map<number, Set<SynergyId>>()
+        // 這個結果對連攜擁有者是不是好事（我方進攻：沒出局或得分；對手進攻：出局且沒失分）
+        const favorable = offense === 'us' ? plan.outs === 0 || out.scored.length > 0 : plan.outs > 0 && out.scored.length === 0
         for (const k of RELEVANT[offense]) {
           if (t[k] === 0) continue
           const alt = resolvePlate(ctx, draws, { ...t, [k]: 0 }, env)
           const altOut = applyPlan(alt, bases, batterRunner)
-          if (signature(alt, altOut) === signature(plan, out)) { boosted.push(k); continue }
+          if (signature(alt, altOut) === signature(plan, out)) { if (favorable) boosted.push(k); continue }
+          // 只有「對擁有這個連攜的一方比較好」才算它造成的；變差的（例：選球讓三振變成雙殺）不宣稱任何因果
+          // 局面價值一樣時（例：飛球出局變三振、保送變一壘安打），只有「三振取代其他出局」算防守連攜的成果
+          const gain = (offense === 'us' ? 1 : -1) * (value(plan.outs, out) - value(alt.outs, altOut))
+          if (gain < 0) { adverse++; continue }
+          if (gain === 0 && !(offense === 'them' && plan.kind === 'k')) continue
           proven.push(k)
           if (!counterfactual) counterfactual = '沒有' + SYNERGIES[k].name + '：' + describeAlt(alt, altOut.scored.length, plan.kind)
           // 因為這個連攜才回到本壘、才站上壘包的跑者
@@ -339,7 +354,7 @@ export function simulate(team: Lineup, opp: Opponent, seed: number): MatchResult
           infieldhit: nm + ' 滾地球——跑成內野安打' + (synergy ? '！' : ''), error: nm + ' 滾地球——' + opp.short + '失誤上壘',
           robbed: nm + ' 的強勁擊球被' + opp.short + '接走', catch: (actor?.name ?? '') + ' 美技接殺 ' + nm + '！',
           dp: offense === 'them' ? (actor?.name ?? '') + ' 雙殺！' : nm + ' 打成雙殺', sacfly: nm + ' 高飛犧牲打', out: nm + (plan.ground ? ' 滾地出局' : ' 飛球出局'),
-        } as Record<Plan['kind'], string>)[plan.kind] + (out.scored.length && plan.kind !== 'hr' ? '，' + out.scored.length + ' 分' : out.scored.length ? '，' + out.scored.length + ' 分' : '')
+        } as Record<Plan['kind'], string>)[plan.kind] + (!out.scored.length ? '' : plan.kind === 'hr' ? (out.scored.length > 1 ? '（' + out.scored.length + ' 分）' : '') : '，' + out.scored.length + ' 分')
         const delta = out.scored.length ? '+' + out.scored.length + ' 分'
           : plan.kind === 'catch' || plan.kind === 'robbed' ? '安打變出局'
           : plan.outs ? '出局 +' + plan.outs
@@ -370,15 +385,17 @@ export function simulate(team: Lineup, opp: Opponent, seed: number): MatchResult
             if (offense === 'us' && rn.name === PLAYERS.wind.name && env.star2('wind')) p = 1
             const ok = rs < p
             const before = occupancy(bases), oBefore = outs
+            if (!ok && viaSpeed) adverse++
             if (ok) { bases = [null, rn, bases[2]]; if (viaSpeed) rn.proven.add('speed'); if (offense === 'them' && cDef < 7) rn.cause = rn.cause ?? 'C' }
             else { bases = [null, null, bases[2]]; outs++ }
             push({
               inning, half, label, offense, kind: ok ? 'steal' : 'caught', actor: ok || offense === 'us' ? rn.name : env.us.C.name, actorId: ok || offense === 'us' ? null : env.us.C.id,
-              synergy: viaSpeed ? 'speed' : null, proven: viaSpeed ? ['speed'] : [], counterfactual: viaSpeed ? '沒有速度戰隊：不會起跑' : null, boosted: [],
+              synergy: viaSpeed && ok ? 'speed' : null, proven: viaSpeed && ok ? ['speed'] : [], counterfactual: viaSpeed && ok ? '沒有速度戰隊：不會起跑，留在一壘' : null, boosted: [],
               cause: ok && offense === 'them' && cDef < 7 ? 'C' : null, why: ok && offense === 'them' && cDef < 7 ? '我方捕手 ' + env.us.C.name + ' 守備 ' + cDef + '，擋不住盜壘' : null,
               runs: 0, scored: [], outsBefore: oBefore, outsAfter: Math.min(outs, 3), basesBefore: before, basesAfter: occupancy(bases),
               text: ok ? rn.name + ' 盜上二壘！' : offense === 'us' ? rn.name + ' 盜壘失敗' : env.us.C.name + ' 阻殺 ' + rn.name + '！', delta: ok ? '跑者進到得分位置' : '出局 +1',
               key: viaSpeed || (offense === 'them' && (!ok || cDef < 7)),
+              // 速度戰隊讓他起跑但失敗：結果變差，不宣稱是連攜「造成」的
             })
           }
         }
@@ -393,7 +410,7 @@ export function simulate(team: Lineup, opp: Opponent, seed: number): MatchResult
     win = hits('us') >= hits('them')
     tiebreak = true
   }
-  return { seed, opponent: opp.id, us: score.us, them: score.them, win, tiebreak, events, runs, tiers: t }
+  return { seed, opponent: opp.id, us: score.us, them: score.them, win, tiebreak, events, runs, tiers: t, adverse }
 }
 
 /** 從事件紀錄重算比分與出局，檢查結果與事件一致（測試與存檔恢復時用） */

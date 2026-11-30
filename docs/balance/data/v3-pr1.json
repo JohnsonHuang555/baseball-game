@@ -1,0 +1,835 @@
+{
+ "N": 2000,
+ "RUNS": 600,
+ "seeds": "seed = (i+1)×7919；征途 runSeed = (i+1)×104729",
+ "table": {
+  "power": {
+   "label": "強打清壘",
+   "statSum": 67,
+   "tiers": {
+    "power": 2,
+    "battery": 1
+   },
+   "vs": {
+    "rookie": {
+     "win": 1725,
+     "rf": 5018,
+     "ra": 1544,
+     "proven": {
+      "battery": 3074,
+      "power": 2726
+     },
+     "boosted": {
+      "battery": 14749,
+      "power": 6370
+     },
+     "flips": {
+      "power": 283,
+      "battery": 67
+     },
+     "adverse": 125
+    },
+    "iron": {
+     "win": 1357,
+     "rf": 4121,
+     "ra": 2585,
+     "proven": {
+      "battery": 2988,
+      "power": 2596
+     },
+     "boosted": {
+      "battery": 14951,
+      "power": 4164
+     },
+     "flips": {
+      "power": 686,
+      "battery": 123
+     },
+     "adverse": 126
+    },
+    "flash": {
+     "win": 1467,
+     "rf": 4601,
+     "ra": 2461,
+     "proven": {
+      "battery": 3093,
+      "power": 2213
+     },
+     "boosted": {
+      "battery": 12990,
+      "power": 7435
+     },
+     "flips": {
+      "battery": 143,
+      "power": 301
+     },
+     "adverse": 32
+    }
+   }
+  },
+  "speed": {
+   "label": "機動小球",
+   "statSum": 73,
+   "tiers": {
+    "speed": 2,
+    "eye": 2,
+    "battery": 1
+   },
+   "vs": {
+    "rookie": {
+     "win": 1780,
+     "rf": 4620,
+     "ra": 1520,
+     "proven": {
+      "battery": 3084,
+      "speed": 5272,
+      "eye": 2188
+     },
+     "boosted": {
+      "battery": 14612,
+      "speed": 7979,
+      "eye": 9633
+     },
+     "flips": {
+      "speed": 338,
+      "eye": 195,
+      "battery": 54
+     },
+     "adverse": 1035
+    },
+    "iron": {
+     "win": 857,
+     "rf": 1937,
+     "ra": 2824,
+     "proven": {
+      "battery": 3131,
+      "eye": 2260,
+      "speed": 1938
+     },
+     "boosted": {
+      "battery": 15350,
+      "speed": 6566,
+      "eye": 5620
+     },
+     "flips": {
+      "speed": 318,
+      "eye": 284,
+      "battery": 115
+     },
+     "adverse": 1060
+    },
+    "flash": {
+     "win": 1763,
+     "rf": 5453,
+     "ra": 2218,
+     "proven": {
+      "battery": 2927,
+      "speed": 6779,
+      "eye": 2753
+     },
+     "boosted": {
+      "battery": 12564,
+      "speed": 9182,
+      "eye": 10799
+     },
+     "flips": {
+      "speed": 532,
+      "eye": 329,
+      "battery": 107
+     },
+     "adverse": 992
+    }
+   }
+  },
+  "wall": {
+   "label": "鐵壁投手戰",
+   "statSum": 72,
+   "tiers": {
+    "power": 1,
+    "wall": 1,
+    "battery": 1,
+    "clutch": 1
+   },
+   "vs": {
+    "rookie": {
+     "win": 1695,
+     "rf": 3219,
+     "ra": 850,
+     "proven": {
+      "battery": 3117,
+      "power": 922,
+      "wall": 1247,
+      "clutch": 351
+     },
+     "boosted": {
+      "wall": 17936,
+      "battery": 16078,
+      "power": 8594,
+      "clutch": 9377
+     },
+     "flips": {
+      "wall": 202,
+      "battery": 82,
+      "clutch": 26,
+      "power": 74
+     },
+     "adverse": 185
+    },
+    "iron": {
+     "win": 1206,
+     "rf": 2149,
+     "ra": 1515,
+     "proven": {
+      "battery": 3031,
+      "power": 858,
+      "wall": 1479,
+      "clutch": 675
+     },
+     "boosted": {
+      "wall": 18297,
+      "battery": 16814,
+      "power": 5384,
+      "clutch": 6019
+     },
+     "flips": {
+      "power": 274,
+      "wall": 352,
+      "battery": 139,
+      "clutch": 43
+     },
+     "adverse": 235
+    },
+    "flash": {
+     "win": 1610,
+     "rf": 3087,
+     "ra": 1103,
+     "proven": {
+      "battery": 2979,
+      "wall": 1284,
+      "power": 740,
+      "clutch": 455
+     },
+     "boosted": {
+      "wall": 16955,
+      "battery": 15348,
+      "power": 9225,
+      "clutch": 9774
+     },
+     "flips": {
+      "wall": 263,
+      "clutch": 39,
+      "battery": 96,
+      "power": 79
+     },
+     "adverse": 125
+    }
+   }
+  },
+  "trap": {
+   "label": "高數值無連攜",
+   "statSum": 75,
+   "tiers": {},
+   "vs": {
+    "rookie": {
+     "win": 1494,
+     "rf": 2567,
+     "ra": 1222,
+     "proven": {},
+     "boosted": {},
+     "flips": {},
+     "adverse": 0
+    },
+    "iron": {
+     "win": 770,
+     "rf": 1217,
+     "ra": 2067,
+     "proven": {},
+     "boosted": {},
+     "flips": {},
+     "adverse": 0
+    },
+    "flash": {
+     "win": 1184,
+     "rf": 2471,
+     "ra": 2039,
+     "proven": {},
+     "boosted": {},
+     "flips": {},
+     "adverse": 0
+    }
+   }
+  },
+  "mixed": {
+   "label": "混合（起始隊）",
+   "statSum": 69,
+   "tiers": {
+    "power": 1,
+    "speed": 1,
+    "battery": 1,
+    "clutch": 1
+   },
+   "vs": {
+    "rookie": {
+     "win": 1637,
+     "rf": 3982,
+     "ra": 1617,
+     "proven": {
+      "battery": 3207,
+      "speed": 2156,
+      "power": 1004,
+      "clutch": 577
+     },
+     "boosted": {
+      "battery": 15062,
+      "power": 10013,
+      "speed": 9902,
+      "clutch": 10775
+     },
+     "flips": {
+      "speed": 231,
+      "clutch": 43,
+      "battery": 94,
+      "power": 88
+     },
+     "adverse": 968
+    },
+    "iron": {
+     "win": 976,
+     "rf": 2466,
+     "ra": 2784,
+     "proven": {
+      "battery": 3181,
+      "power": 995,
+      "clutch": 1192,
+      "speed": 728
+     },
+     "boosted": {
+      "battery": 15354,
+      "power": 5728,
+      "speed": 6405,
+      "clutch": 6320
+     },
+     "flips": {
+      "power": 306,
+      "speed": 179,
+      "clutch": 58,
+      "battery": 134
+     },
+     "adverse": 863
+    },
+    "flash": {
+     "win": 1499,
+     "rf": 4386,
+     "ra": 2594,
+     "proven": {
+      "battery": 3155,
+      "speed": 3476,
+      "power": 873,
+      "clutch": 835
+     },
+     "boosted": {
+      "battery": 13063,
+      "power": 11742,
+      "speed": 10501,
+      "clutch": 12248
+     },
+     "flips": {
+      "speed": 402,
+      "power": 78,
+      "battery": 146,
+      "clutch": 57
+     },
+     "adverse": 699
+    }
+   }
+  }
+ },
+ "policies": [
+  {
+   "picks": [
+    0,
+    0,
+    0
+   ],
+   "clear": 536,
+   "wins": [
+    600,
+    559,
+    536
+   ],
+   "plays": [
+    684,
+    878,
+    691
+   ]
+  },
+  {
+   "picks": [
+    0,
+    0,
+    1
+   ],
+   "clear": 539,
+   "wins": [
+    600,
+    559,
+    539
+   ],
+   "plays": [
+    684,
+    878,
+    668
+   ]
+  },
+  {
+   "picks": [
+    0,
+    0,
+    2
+   ],
+   "clear": 547,
+   "wins": [
+    600,
+    559,
+    547
+   ],
+   "plays": [
+    684,
+    878,
+    650
+   ]
+  },
+  {
+   "picks": [
+    0,
+    1,
+    0
+   ],
+   "clear": 507,
+   "wins": [
+    600,
+    528,
+    507
+   ],
+   "plays": [
+    684,
+    1006,
+    615
+   ]
+  },
+  {
+   "picks": [
+    0,
+    1,
+    1
+   ],
+   "clear": 512,
+   "wins": [
+    600,
+    528,
+    512
+   ],
+   "plays": [
+    684,
+    1006,
+    591
+   ]
+  },
+  {
+   "picks": [
+    0,
+    1,
+    2
+   ],
+   "clear": 509,
+   "wins": [
+    600,
+    528,
+    509
+   ],
+   "plays": [
+    684,
+    1006,
+    577
+   ]
+  },
+  {
+   "picks": [
+    0,
+    2,
+    0
+   ],
+   "clear": 543,
+   "wins": [
+    600,
+    566,
+    543
+   ],
+   "plays": [
+    684,
+    855,
+    689
+   ]
+  },
+  {
+   "picks": [
+    0,
+    2,
+    1
+   ],
+   "clear": 550,
+   "wins": [
+    600,
+    566,
+    550
+   ],
+   "plays": [
+    684,
+    855,
+    671
+   ]
+  },
+  {
+   "picks": [
+    0,
+    2,
+    2
+   ],
+   "clear": 554,
+   "wins": [
+    600,
+    566,
+    554
+   ],
+   "plays": [
+    684,
+    855,
+    651
+   ]
+  },
+  {
+   "picks": [
+    1,
+    0,
+    0
+   ],
+   "clear": 469,
+   "wins": [
+    599,
+    509,
+    469
+   ],
+   "plays": [
+    702,
+    1014,
+    615
+   ]
+  },
+  {
+   "picks": [
+    1,
+    0,
+    1
+   ],
+   "clear": 483,
+   "wins": [
+    599,
+    509,
+    483
+   ],
+   "plays": [
+    702,
+    1014,
+    595
+   ]
+  },
+  {
+   "picks": [
+    1,
+    0,
+    2
+   ],
+   "clear": 487,
+   "wins": [
+    599,
+    509,
+    487
+   ],
+   "plays": [
+    702,
+    1014,
+    569
+   ]
+  },
+  {
+   "picks": [
+    1,
+    1,
+    0
+   ],
+   "clear": 519,
+   "wins": [
+    599,
+    543,
+    519
+   ],
+   "plays": [
+    702,
+    953,
+    633
+   ]
+  },
+  {
+   "picks": [
+    1,
+    1,
+    1
+   ],
+   "clear": 524,
+   "wins": [
+    599,
+    543,
+    524
+   ],
+   "plays": [
+    702,
+    953,
+    608
+   ]
+  },
+  {
+   "picks": [
+    1,
+    1,
+    2
+   ],
+   "clear": 528,
+   "wins": [
+    599,
+    543,
+    528
+   ],
+   "plays": [
+    702,
+    953,
+    593
+   ]
+  },
+  {
+   "picks": [
+    1,
+    2,
+    0
+   ],
+   "clear": 520,
+   "wins": [
+    599,
+    540,
+    520
+   ],
+   "plays": [
+    702,
+    865,
+    653
+   ]
+  },
+  {
+   "picks": [
+    1,
+    2,
+    1
+   ],
+   "clear": 523,
+   "wins": [
+    599,
+    540,
+    523
+   ],
+   "plays": [
+    702,
+    865,
+    630
+   ]
+  },
+  {
+   "picks": [
+    1,
+    2,
+    2
+   ],
+   "clear": 530,
+   "wins": [
+    599,
+    540,
+    530
+   ],
+   "plays": [
+    702,
+    865,
+    608
+   ]
+  },
+  {
+   "picks": [
+    2,
+    0,
+    0
+   ],
+   "clear": 447,
+   "wins": [
+    595,
+    484,
+    447
+   ],
+   "plays": [
+    718,
+    1047,
+    586
+   ]
+  },
+  {
+   "picks": [
+    2,
+    0,
+    1
+   ],
+   "clear": 470,
+   "wins": [
+    595,
+    484,
+    470
+   ],
+   "plays": [
+    718,
+    1047,
+    538
+   ]
+  },
+  {
+   "picks": [
+    2,
+    0,
+    2
+   ],
+   "clear": 465,
+   "wins": [
+    595,
+    484,
+    465
+   ],
+   "plays": [
+    718,
+    1047,
+    546
+   ]
+  },
+  {
+   "picks": [
+    2,
+    1,
+    0
+   ],
+   "clear": 499,
+   "wins": [
+    595,
+    521,
+    499
+   ],
+   "plays": [
+    718,
+    988,
+    605
+   ]
+  },
+  {
+   "picks": [
+    2,
+    1,
+    1
+   ],
+   "clear": 514,
+   "wins": [
+    595,
+    521,
+    514
+   ],
+   "plays": [
+    718,
+    988,
+    556
+   ]
+  },
+  {
+   "picks": [
+    2,
+    1,
+    2
+   ],
+   "clear": 506,
+   "wins": [
+    595,
+    521,
+    506
+   ],
+   "plays": [
+    718,
+    988,
+    571
+   ]
+  },
+  {
+   "picks": [
+    2,
+    2,
+    0
+   ],
+   "clear": 503,
+   "wins": [
+    595,
+    524,
+    503
+   ],
+   "plays": [
+    718,
+    882,
+    645
+   ]
+  },
+  {
+   "picks": [
+    2,
+    2,
+    1
+   ],
+   "clear": 520,
+   "wins": [
+    595,
+    524,
+    520
+   ],
+   "plays": [
+    718,
+    882,
+    582
+   ]
+  },
+  {
+   "picks": [
+    2,
+    2,
+    2
+   ],
+   "clear": 513,
+   "wins": [
+    595,
+    524,
+    513
+   ],
+   "plays": [
+    718,
+    882,
+    598
+   ]
+  }
+ ]
+}
