@@ -10,11 +10,12 @@
 | domain | `src/v3/domain/data.ts` | 所有規則數值、6 種連攜（`SynergyId`、`SYNERGIES`、`SYNERGY_PARAMS`）、12 名球員、3 支對手 |
 | | `synergy.ts` | 位置、棒次、連攜人數與階級、白費的標籤、隊伍合法性 |
 | | `sim.ts` | `simulate(team, opponent, seed): MatchResult`、反事實、`verifyEvents` |
-| | `playback.ts` | 從事件挑出要演出的拍（最多 12 拍＋終局），不改結果 |
+| | `playback.ts` | 依優先級挑出要演出的事件，沒演出的片段合併成摘要（最多 12 拍＋終局），不改結果 |
 | | `explain.ts` | 得分來源、失分原因、轉捩點、MVP、建議 |
 | | `draft.ts` | 三關卡組、替補規則、`applyCard`、`cardImpact` |
 | application | `src/v3/application/run.ts` | 征途狀態機（`dispatch`）、`matchSeed`、存檔驗證 `runIssues` |
-| infrastructure | `src/v3/infrastructure/save.ts` | `dice-baseball-v3.run`（只讀寫這個 key） |
+| | `runService.ts` | 唯一的寫入入口：跨分頁鎖、版本檢查、保存成功才提交 |
+| infrastructure | `src/v3/infrastructure/save.ts` | 存檔 key 與儲存介面（只讀寫 `dice-baseball-v3.run`） |
 | ui | `src/v3/ui/app.ts`、`screens/*`、`sprite.ts`、`style.css` | 標題、三選一、賽前、陣容、對戰、結果、結算 |
 
 V3 沒有 import 任何 `src/v2`、`src/sim`、`src/ui` 的程式；V2 也沒有 import V3。
@@ -76,10 +77,31 @@ TypeScript 版的做法：
 
 `RunState`（`version: 1`）：`runSeed`、`stage`、`lives`、`attempt`、`phase`（draft／prep／battle／result／cleared／failed）、`team`（5 個位置、棒次、替補、星等、持續戰術）、`matchTactics`（本場戰術）、`draft`（三張卡＋`picked`）、`picks`、`records`、`battle`（`stage/attempt/seed`）、`seq`。
 
-- 每個指令都檢查 phase：選卡只能在 draft 且 `picked === null`；結算只能在 battle；所以重複點擊或另一個分頁的舊按鈕都會被拒絕，狀態不變。
+- 每個指令都檢查 phase：選卡只能在 draft 且 `picked === null`；結算只能在 battle。
 - 比賽中離開：存的是種子，不是結果；回來時用同樣的隊伍與種子重算，結果一樣。
-- 讀檔時用 `runIssues` 完整驗證（版本、範圍、隊伍合法、命數 = 3 − 敗場、關卡與勝場一致、比賽種子 = `matchSeed(...)`、選過的卡在卡組裡…）。不合法就拒絕讀取、不修補；開始新征途前把舊檔備份到 `dice-baseball-v3.run.bad`。
+- **跨分頁**：所有改變正式進度的操作（開始新征途、選卡、換人、交換守位、調整棒次、開始、結算、下一關、重試）都經過 `RunService`：
+  1. `navigator.locks.request('dice-baseball-v3.run.lock')` 取得跨分頁互斥鎖
+  2. 在鎖裡重新讀取 localStorage 最新存檔並驗證
+  3. 比對畫面送來的版本（`runSeed:seq`；沒有存檔是 `none`、壞檔是內容雜湊）——不一致就不執行，回傳最新狀態
+  4. `dispatch` → 再用 `runIssues` 驗證新狀態 → 寫入 → 讀回確認內容一致
+  5. 成功才把新狀態交給畫面；釋放鎖
+- 過期的分頁：不執行、不覆寫，直接換成最新狀態、清掉選到一半的卡與位置，顯示「遊戲進度已在其他分頁更新」。另外也監聽 `storage` 事件，其他分頁寫入時主動更新。
+- **不支援 Web Locks 的瀏覽器**：無法保證互斥，所以 V3 進入唯讀模式（不能開始或繼續征途），標題顯示原因；不使用 localStorage 時間戳鎖。
+- **保存失敗**：寫入丟錯或讀回不一致時，盡量還原原本的存檔，回報 `saveFailed`；畫面停在原本的狀態、顯示錯誤，`seq` 與比賽紀錄都不變，可以重試（重試只會結算一次）。
+- 讀檔時用 `runIssues` 完整驗證，對任何 JSON 值（`null`、陣列、缺欄位…）都只回傳問題清單、不拋例外：
+  - 格式：版本、各數值範圍、5 個位置、棒次、替補、星等 1～3、戰術 0～3（負數不合法）、卡片內容、選卡紀錄、比賽紀錄、battle
+  - 一致性：比賽紀錄是一條合法時間線（同一關 attempt 連續、種子 = `matchSeed`、對手正確、勝負與比分相符）、命數 = 3 − 敗場、選卡紀錄與卡組相符、各 phase 需要的欄位（battle 階段的種子、result 階段的紀錄必須等於重算的那場比賽、cleared 要三勝、failed 要沒命）
+  - 不合法就拒絕讀取、不修補；開始新征途前把舊檔備份到 `dice-baseball-v3.run.bad`。
 - 沒有 V2→V3 轉換；不讀寫任何 V2 key。
+
+## 播放
+
+- 事件優先級：4＝再見、逆轉、超前；3＝連攜被證明改變結果；2＝全壘打、其他得分、三振、美技、雙殺、阻殺、點燃；1＝其他關鍵事件；0＝一般出局（不單獨演出）。
+- 依優先級挑事件，但「挑了之後需要的摘要拍」也算進 12 拍的上限。沒演出的事件按半局切段：
+  - 有得分的片段一定有一拍摘要（例：「2局下：我方靠 3 支安打取得 2 分（強打連線改變了結果）」）
+  - 沒得分的連續片段合併成一拍（例：「1局上～2局上：雙方都沒有得分」），拍數不夠時可以省略
+- 摘要的比分、出局、壘包都取自該段最後一個正式事件；所以畫面比分只會在「有說明的一拍」改變。
+- ×1 每拍 2.2 秒，12 拍約 26 秒；支援 ×2、×4、跳過；播放是結果的純函式，不改變模擬。
 
 ## 假設與和設計稿的差異
 

@@ -203,3 +203,5 @@ details.more summary { cursor: pointer; min-height: 44px; display: flex; align-i
 @keyframes pop { 0% { transform: translate(-50%, 0) scale(.3); opacity: 0; } 60% { transform: translate(-50%, 0) scale(1.2); opacity: 1; } 100% { transform: translate(-50%, 0) scale(1); } }
 @keyframes glow { 50% { outline-color: #FFF4DC; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+.toast.info { background: var(--gold); }
+.v3-app.busy .actions .btn, .v3-app.busy [data-act="slot"], .v3-app.busy .order .btn, .v3-app.busy .bench .btn { opacity: .6; pointer-events: none; }

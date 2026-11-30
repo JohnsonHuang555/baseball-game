@@ -2,13 +2,11 @@ import { describe, expect, it } from 'vitest'
 import { STAGES, START_LIVES } from '../domain/data'
 import { rollDraft, STAGE_OFFERS, cardImpact } from '../domain/draft'
 import { verifyEvents } from '../domain/sim'
-import { loadRun, saveRun, backupInvalid, V3_BAD_KEY, V3_SAVE_KEY, type KV } from '../infrastructure/save'
+import { V3_BAD_KEY, V3_SAVE_KEY } from '../infrastructure/save'
+import { MemoryStorage, FakeLockManager } from '../testkit'
+import { readSnapshot, RunService, tokenOf } from './runService'
 import { currentMatch, dispatch, matchSeed, newRun, runIssues, type Command, type RunState } from './run'
 
-const mem = (): KV & { data: Map<string, string> } => {
-  const data = new Map<string, string>()
-  return { data, getItem: (k) => data.get(k) ?? null, setItem: (k, v) => void data.set(k, v), removeItem: (k) => void data.delete(k) }
-}
 const ok = (s: RunState, c: Command) => { const r = dispatch(s, c); if (!r.ok) throw new Error(c.type + '：' + r.error); return r.state }
 /** 找一個會贏（或會輸）這一關的種子，讓流程測試是確定的 */
 function seedWhere(pred: (s: RunState) => boolean): number {
@@ -140,59 +138,106 @@ describe('征途流程', () => {
   })
 })
 
-describe('存檔', () => {
-  it('每一步存檔後重新讀取（模擬重新整理），狀態完全一樣；比賽中離開會重建同一場比賽', () => {
-    const store = mem()
-    let s = newRun(77)
-    saveRun(store, s)
+describe('存檔（經過 RunService）', () => {
+  const svc = () => { const storage = new MemoryStorage(); return { storage, service: new RunService(storage, new FakeLockManager()) } }
+  const exec = async (service: RunService, s: RunState, c: Command) => { const o = await service.execute(tokenOf(s), c); if (o.kind !== 'ok') throw new Error(c.type + '：' + o.kind); return o.state }
+
+  it('每一步保存後重新讀取（模擬重新整理），狀態完全一樣；比賽中離開會重建同一場比賽', async () => {
+    const { service } = svc()
+    const o = await service.startNew('none', 77)
+    let s = (o as { state: RunState }).state
     for (const c of [{ type: 'pick', cardId: s.draft!.cards[2].id }, { type: 'moveOrder', from: 0, to: 1 }, { type: 'start' }] as Command[]) {
-      s = ok(s, c)
-      saveRun(store, s)
-      const back = loadRun(store)
-      expect(back).toEqual({ kind: 'ok', state: s })
+      s = await exec(service, s, c)
+      expect(service.read()).toEqual({ kind: 'ok', token: tokenOf(s), state: s })
     }
     const before = currentMatch(s)!
-    const restored = (loadRun(store) as { state: RunState }).state
+    const restored = (service.read() as { state: RunState }).state
     expect(currentMatch(restored)).toEqual(before)
     expect(verifyEvents(before)).toEqual([])
     expect(restored.battle!.seed).toBe(matchSeed(77, 1, 0))
   })
 
-  it('重新整理不會換卡：三選一的卡寫在存檔裡', () => {
-    const store = mem()
-    const s = newRun(31)
-    saveRun(store, s)
-    const back = loadRun(store) as { state: RunState }
-    expect(back.state.draft!.cards).toEqual(s.draft!.cards)
+  it('重新整理不會換卡：三選一的卡寫在存檔裡', async () => {
+    const { service } = svc()
+    const s = ((await service.startNew('none', 31)) as { state: RunState }).state
+    expect((service.read() as { state: RunState }).state.draft!.cards).toEqual(s.draft!.cards)
   })
 
-  it('壞掉或被竄改的存檔：拒絕讀取，不修補；開始新征途前先備份', () => {
-    const store = mem()
-    expect(loadRun(store)).toEqual({ kind: 'none' })
-    store.setItem(V3_SAVE_KEY, '{oops')
-    expect(loadRun(store).kind).toBe('invalid')
-    const s = newRun(3)
-    for (const bad of [
-      { ...s, version: 2 },
-      { ...s, lives: 9 },
-      { ...s, team: { ...s.team, slots: { ...s.team.slots, IF: 'tora' } } },
-      { ...s, phase: 'battle' },
-      { ...s, phase: 'battle', battle: { stage: 1, attempt: 0, seed: 1 } },
-      { ...s, draft: { ...s.draft!, picked: 'tactic:fake' } },
-      { ...s, phase: 'cleared' },
-    ]) {
-      store.setItem(V3_SAVE_KEY, JSON.stringify(bad))
-      expect(loadRun(store).kind, JSON.stringify(bad).slice(0, 60)).toBe('invalid')
-    }
-    backupInvalid(store)
-    expect(store.getItem(V3_BAD_KEY)).toBe(store.getItem(V3_SAVE_KEY))
+  it('只用 V3 自己的 key，不碰 V2 存檔', async () => {
+    const { storage, service } = svc()
+    storage.setItem('dice-baseball.club.v3', 'V2DATA')
+    await service.startNew('none', 1)
+    expect([...storage.data.keys()].sort()).toEqual(['dice-baseball.club.v3', V3_SAVE_KEY].sort())
+    expect(storage.getItem('dice-baseball.club.v3')).toBe('V2DATA')
+  })
+})
+
+describe('損壞存檔：任何 JSON 都只回傳問題清單、不拋例外', () => {
+  const base = newRun(3)
+  const prep = ok(base, { type: 'pick', cardId: base.draft!.cards[0].id })
+  const battle = ok(prep, { type: 'start' })
+  const cases: [string, unknown][] = [
+    ['整份是 null', null],
+    ['數字', 42],
+    ['陣列', []],
+    ['team = null', { ...base, team: null }],
+    ['team.stars = null', { ...base, team: { ...base.team, stars: null } }],
+    ['team.tactics = null', { ...base, team: { ...base.team, tactics: null } }],
+    ['matchTactics = []', { ...base, matchTactics: [] }],
+    ['team.slots = []', { ...base, team: { ...base.team, slots: [] } }],
+    ['team.slots = null', { ...base, team: { ...base.team, slots: null } }],
+    ['team.order = null', { ...base, team: { ...base.team, order: null } }],
+    ['team.bench = {}', { ...base, team: { ...base.team, bench: {} } }],
+    ['draft = null', { ...base, draft: null }],
+    ['draft.cards = [null]', { ...base, draft: { ...base.draft, cards: [null] } }],
+    ['draft.cards 有 null', { ...base, draft: { ...base.draft, cards: [null, null, null] } }],
+    ['records 缺欄位', { ...base, records: [{ stage: 1 }] }],
+    ['records = [null]', { ...base, records: [null] }],
+    ['picks = [null]', { ...base, picks: [null] }],
+    ['battle.seed 不合法', { ...battle, battle: { ...battle.battle, seed: 'x' } }],
+    ['battle.seed 不符', { ...battle, battle: { ...battle.battle, seed: 1 } }],
+    ['未知球員', { ...base, team: { ...base.team, slots: { ...base.team.slots, IF: 'ghost' } } }],
+    ['球員重複', { ...base, team: { ...base.team, slots: { ...base.team.slots, IF: 'tora' } } }],
+    ['未知連攜（戰術）', { ...base, team: { ...base.team, tactics: { magic: 1 } } }],
+    ['未知連攜（卡片）', { ...base, draft: { ...base.draft, cards: base.draft!.cards.map((c, i) => (i === 2 ? { ...c, synergy: 'magic' } : c)) } }],
+    ['負數戰術', { ...base, team: { ...base.team, tactics: { wall: -99 } } }],
+    ['過大戰術', { ...base, matchTactics: { power: 50 } }],
+    ['星等 0', { ...base, team: { ...base.team, stars: { wind: 0 } } }],
+    ['星等 9', { ...base, team: { ...base.team, stars: { wind: 9 } } }],
+    ['phase=battle 沒有 battle', { ...prep, phase: 'battle' }],
+    ['phase=prep 卻有 battle', { ...battle, phase: 'prep' }],
+    ['phase=result 沒有紀錄', { ...battle, phase: 'result' }],
+    ['phase=cleared 沒有三勝', { ...prep, phase: 'cleared' }],
+    ['phase=failed 還有命', { ...prep, phase: 'failed' }],
+    ['命數與敗場不符', { ...base, lives: 2 }],
+    ['選過的卡不在卡組', { ...prep, draft: { ...prep.draft, picked: 'tactic:fake' } }],
+    ['版本錯誤', { ...base, version: 2 }],
+    ['seq 負數', { ...base, seq: -1 }],
+  ]
+  for (const [name, value] of cases) it(name, () => {
+    let issues: string[] = []
+    expect(() => { issues = runIssues(value) }).not.toThrow()
+    expect(issues.length, name).toBeGreaterThan(0)
+    const storage = new MemoryStorage()
+    storage.setItem(V3_SAVE_KEY, JSON.stringify(value))
+    expect(readSnapshot(storage).kind).toBe('invalid')
   })
 
-  it('只用 V3 自己的 key，不碰 V2 存檔', () => {
-    const store = mem()
-    store.setItem('dice-baseball-v2.club', 'V2DATA')
-    saveRun(store, newRun(1))
-    expect([...store.data.keys()].sort()).toEqual(['dice-baseball-v2.club', V3_SAVE_KEY])
-    expect(store.getItem('dice-baseball-v2.club')).toBe('V2DATA')
+  it('結果階段的紀錄與重算的比賽不符：拒絕', () => {
+    const res = ok(battle, { type: 'finish' })
+    const rec = res.records[0]
+    expect(runIssues({ ...res, records: [{ ...rec, us: rec.us + 1, win: true }] }).length).toBeGreaterThan(0)
+  })
+
+  it('壞掉的 JSON 字串：回傳 invalid；不合法存檔可以備份，也不影響建立新征途', async () => {
+    const storage = new MemoryStorage()
+    storage.setItem(V3_SAVE_KEY, '{oops')
+    const snap = readSnapshot(storage)
+    expect(snap.kind).toBe('invalid')
+    const service = new RunService(storage, new FakeLockManager())
+    const o = await service.startNew(snap.token, 5)
+    expect(o.kind).toBe('ok')
+    expect(storage.getItem(V3_BAD_KEY)).toBe('{oops')
+    expect(readSnapshot(storage).kind).toBe('ok')
   })
 })

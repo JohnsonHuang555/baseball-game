@@ -1,6 +1,6 @@
 // V3 征途狀態機：三選一 → 賽前（陣容） → 比賽 → 結果 → 下一關／重試／破關／失敗
 // 每個指令都是純函式：(狀態, 指令) → 新狀態或錯誤。用目前的 phase 擋住重複或過期的請求（選卡只能一次、結算只能一次）
-import { BAT_SLOTS, OPPONENTS, PLAYERS, SLOTS, STAGES, START_LIVES, START_TEAM, SYNERGY_IDS, type Slot } from '../domain/data'
+import { BAT_SLOTS, BENCH_LIMIT, OPPONENTS, PLAYERS, SLOTS, STAGES, START_LIVES, START_TEAM, SYNERGY_IDS, type Slot } from '../domain/data'
 import { applyCard, rollDraft, type Card } from '../domain/draft'
 import { simulate, type MatchResult } from '../domain/sim'
 import { teamIssues, type Lineup, type Tactics, type Team } from '../domain/synergy'
@@ -144,43 +144,132 @@ export function dispatch(s: RunState, cmd: Command): Outcome {
   }
 }
 
-/** 存檔內容是否合法（讀檔時用；不合法就拒絕讀取，不嘗試修補） */
-export function runIssues(x: unknown): string[] {
+const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v)
+const isInt = (v: unknown, lo: number, hi: number): v is number => Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi
+const isStr = (v: unknown): v is string => typeof v === 'string'
+/** 戰術加成：只接受已知連攜、0～3 的整數（測試用的負數隔離不是合法存檔） */
+const MAX_TACTIC = 3
+function tacticsIssues(v: unknown, label: string): string[] {
+  if (!isObj(v)) return [label + ' 格式']
+  return Object.entries(v).filter(([k, n]) => !SYNERGY_IDS.includes(k as never) || !isInt(n, 0, MAX_TACTIC)).map(([k]) => label + ' 不合法：' + k)
+}
+function cardIssues(c: unknown): string[] {
+  if (!isObj(c)) return ['卡片格式']
   const out: string[] = []
-  const s = x as RunState
-  if (!s || typeof s !== 'object') return ['不是存檔']
-  if (s.version !== RUN_VERSION) return ['存檔版本不支援：' + String(s.version)]
-  const int = (v: unknown, lo: number, hi: number) => Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi
-  if (!int(s.runSeed, 0, 0xffffffff)) out.push('runSeed')
-  if (!int(s.stage, 1, STAGES)) out.push('stage')
-  if (!int(s.lives, 0, START_LIVES)) out.push('lives')
-  if (!int(s.attempt, 0, START_LIVES)) out.push('attempt')
-  if (!int(s.seq, 0, 1e9)) out.push('seq')
-  if (!['draft', 'prep', 'battle', 'result', 'cleared', 'failed'].includes(s.phase)) out.push('phase')
-  if (!s.team || !s.team.slots || !Array.isArray(s.team.order) || !Array.isArray(s.team.bench) || typeof s.team.stars !== 'object' || typeof s.team.tactics !== 'object') return [...out, 'team']
-  out.push(...teamIssues(s.team))
-  if (!s.matchTactics || typeof s.matchTactics !== 'object' || Object.entries(s.matchTactics).some(([k, n]) => !SYNERGY_IDS.includes(k as never) || !Number.isInteger(n))) out.push('matchTactics')
-  if (!Array.isArray(s.picks) || !Array.isArray(s.records)) return [...out, 'records']
-  if (s.records.some((r) => !int(r?.stage, 1, STAGES) || typeof r.win !== 'boolean' || !int(r.us, 0, 99) || !int(r.them, 0, 99))) out.push('records')
-  const losses = s.records.filter((r) => !r.win).length
-  if (s.lives !== START_LIVES - losses) out.push('命數與紀錄不符')
-  const wins = s.records.filter((r) => r.win).length
-  const expectStage = Math.min(STAGES, wins + (s.phase === 'result' && s.records[s.records.length - 1]?.win ? 0 : 1))
-  if (s.phase !== 'cleared' && s.stage !== expectStage) out.push('關卡與紀錄不符')
-  if (s.phase === 'draft' && (!s.draft || s.draft.stage !== s.stage || s.draft.picked !== null)) out.push('三選一狀態')
-  if (s.draft) {
-    if (!Array.isArray(s.draft.cards) || s.draft.cards.length !== 3) out.push('三選一卡片')
-    else for (const c of s.draft.cards) {
-      if (!c || typeof c.id !== 'string' || !['recruit', 'enhance', 'tactic'].includes(c.kind)) out.push('卡片格式')
-      else if ((c.kind !== 'tactic' && !PLAYERS[c.playerId ?? '']) || (c.kind === 'tactic' && !SYNERGY_IDS.includes(c.synergy as never))) out.push('卡片內容')
-    }
-    if (s.draft.picked !== null && !s.draft.cards?.some((c) => c.id === s.draft!.picked)) out.push('選過的卡不在卡組裡')
+  if (!isStr(c.id) || !isStr(c.title) || !isStr(c.help) || !isStr(c.next)) out.push('卡片文字')
+  if (!['recruit', 'enhance', 'tactic'].includes(c.kind as string)) out.push('卡片種類')
+  if (!['N', 'R', 'E'].includes(c.rarity as string)) out.push('卡片稀有度')
+  if (c.scope !== 'run' && c.scope !== 'match') out.push('卡片持續時間')
+  if (c.kind === 'tactic') { if (!SYNERGY_IDS.includes(c.synergy as never) || !isInt(c.amount, 1, MAX_TACTIC)) out.push('戰術卡內容') }
+  else if (!isStr(c.playerId) || !PLAYERS[c.playerId]) out.push('卡片球員')
+  return out
+}
+
+/**
+ * 存檔內容是否合法（讀檔與寫入前都會檢查）。對任何 JSON 值都只回傳問題清單、不會拋出例外；
+ * 不合法就拒絕讀取，不嘗試修補
+ */
+export function runIssues(x: unknown): string[] {
+  try { return runIssuesUnsafe(x) } catch (e) { return ['存檔格式錯誤：' + (e instanceof Error ? e.message : String(e))] }
+}
+
+function runIssuesUnsafe(x: unknown): string[] {
+  if (!isObj(x)) return ['不是存檔']
+  if (x.version !== RUN_VERSION) return ['存檔版本不支援：' + String(x.version)]
+  const out: string[] = []
+  // ---- 欄位格式 ----
+  if (!isInt(x.runSeed, 0, 0xffffffff)) out.push('runSeed')
+  if (!isInt(x.stage, 1, STAGES)) out.push('stage')
+  if (!isInt(x.lives, 0, START_LIVES)) out.push('lives')
+  if (!isInt(x.attempt, 0, START_LIVES - 1)) out.push('attempt')
+  if (!isInt(x.seq, 0, 1e9)) out.push('seq')
+  if (!['draft', 'prep', 'battle', 'result', 'cleared', 'failed'].includes(x.phase as string)) out.push('phase')
+  const t = x.team
+  if (!isObj(t)) out.push('team')
+  else {
+    const slots = t.slots
+    if (!isObj(slots) || Object.keys(slots).length !== SLOTS.length || SLOTS.some((k) => !isStr(slots[k]) || !PLAYERS[slots[k] as string])) out.push('team.slots')
+    if (!Array.isArray(t.order) || t.order.length !== 4 || t.order.some((id) => !isStr(id) || !PLAYERS[id])) out.push('team.order')
+    if (!Array.isArray(t.bench) || t.bench.length > BENCH_LIMIT || t.bench.some((id) => !isStr(id) || !PLAYERS[id])) out.push('team.bench')
+    if (!isObj(t.stars) || Object.entries(t.stars).some(([id, n]) => !PLAYERS[id] || !isInt(n, 1, 3))) out.push('team.stars')
+    out.push(...tacticsIssues(t.tactics, 'team.tactics'))
   }
-  if (s.phase === 'battle') {
-    if (!s.battle || s.battle.stage !== s.stage || s.battle.attempt !== s.attempt || s.battle.seed !== matchSeed(s.runSeed, s.stage, s.attempt)) out.push('比賽種子不符')
-  } else if (s.phase !== 'result' && s.battle) out.push('不該有進行中的比賽')
-  if (s.phase === 'result' && !s.records.length) out.push('沒有結果紀錄')
-  if (s.phase === 'failed' && s.lives !== 0) out.push('失敗但還有命')
-  if (s.phase === 'cleared' && wins !== STAGES) out.push('破關紀錄不符')
+  out.push(...tacticsIssues(x.matchTactics, 'matchTactics'))
+  const d = x.draft
+  if (!isObj(d)) out.push('draft')
+  else {
+    if (!isInt(d.stage, 1, STAGES)) out.push('draft.stage')
+    if (!Array.isArray(d.cards) || d.cards.length !== 3) out.push('draft.cards')
+    else {
+      out.push(...d.cards.flatMap(cardIssues))
+      if (new Set(d.cards.map((c) => (isObj(c) ? c.id : null))).size !== 3) out.push('draft.cards 重複')
+    }
+    if (d.picked !== null && !isStr(d.picked)) out.push('draft.picked')
+  }
+  if (!Array.isArray(x.picks) || x.picks.some((p) => !isObj(p) || !isInt(p.stage, 1, STAGES) || !isStr(p.cardId))) out.push('picks')
+  if (!Array.isArray(x.records) || x.records.some((r) => !isObj(r) || !isInt(r.stage, 1, STAGES) || !isInt(r.attempt, 0, START_LIVES - 1) || !isStr(r.opponent) || !isInt(r.seed, 0, 0xffffffff) || !isInt(r.us, 0, 99) || !isInt(r.them, 0, 99) || typeof r.win !== 'boolean')) out.push('records')
+  if (x.battle !== null && (!isObj(x.battle) || !isInt(x.battle.stage, 1, STAGES) || !isInt(x.battle.attempt, 0, START_LIVES - 1) || !isInt(x.battle.seed, 0, 0xffffffff))) out.push('battle')
+  if (out.length) return out
+
+  // ---- 欄位之間的一致性（到這裡格式都已確認） ----
+  const s = x as unknown as RunState
+  out.push(...teamIssues(s.team))
+  // 比賽紀錄必須是一條合法的時間線：同一關 attempt 從 0 連續、贏了才換下一關、命用完就停
+  let stage = 1, attempt = 0, losses = 0, wins = 0
+  for (const r of s.records) {
+    if (stage > STAGES || losses >= START_LIVES) { out.push('征途結束後還有比賽紀錄'); break }
+    if (r.stage !== stage || r.attempt !== attempt) { out.push('比賽紀錄順序不合法'); break }
+    if (r.opponent !== opponentFor(r.stage).id) out.push('比賽紀錄的對手不符')
+    if (r.seed !== matchSeed(s.runSeed, r.stage, r.attempt)) out.push('比賽紀錄的種子不符')
+    if ((r.us > r.them && !r.win) || (r.us < r.them && r.win)) out.push('比賽紀錄的勝負與比分不符')
+    if (r.win) { wins++; stage++; attempt = 0 } else { losses++; attempt++ }
+  }
+  if (out.length) return out
+  if (s.lives !== START_LIVES - losses) out.push('命數與敗場不符')
+  const last = s.records[s.records.length - 1]
+  const draft = s.draft!
+  if (draft.stage !== s.stage) out.push('三選一的關卡不符')
+  // 選卡紀錄：第 1～n 關各一次，最後一次必須是目前卡組裡被選的那張
+  const picksExpected = s.phase === 'draft' ? s.stage - 1 : s.stage
+  if (s.picks.length !== picksExpected || s.picks.some((p, i) => p.stage !== i + 1)) out.push('選卡紀錄與關卡不符')
+  if (draft.picked !== null) {
+    if (!draft.cards.some((c) => c.id === draft.picked)) out.push('選過的卡不在卡組裡')
+    if (s.picks[s.picks.length - 1]?.cardId !== draft.picked) out.push('選卡紀錄與卡組不符')
+  }
+  const battleOk = (b: RunState['battle']) => !!b && b.stage === s.stage && b.attempt === s.attempt && b.seed === matchSeed(s.runSeed, s.stage, s.attempt)
+  switch (s.phase) {
+    case 'draft':
+      if (s.stage !== stage || attempt !== 0 || s.attempt !== 0) out.push('三選一的關卡與紀錄不符')
+      if (draft.picked !== null) out.push('三選一已經選過')
+      if (s.battle) out.push('不該有進行中的比賽')
+      if (Object.keys(s.matchTactics).length) out.push('三選一前不該有本場戰術')
+      break
+    case 'prep':
+    case 'battle':
+      if (s.stage !== stage || s.attempt !== attempt) out.push('關卡與紀錄不符')
+      if (draft.picked === null) out.push('還沒選卡')
+      if (s.phase === 'prep' && s.battle) out.push('不該有進行中的比賽')
+      if (s.phase === 'battle' && !battleOk(s.battle)) out.push('比賽種子不符')
+      break
+    case 'result': {
+      if (!last) { out.push('沒有結果紀錄'); break }
+      if (s.stage !== last.stage || s.attempt !== last.attempt) out.push('結果與關卡不符')
+      if (!battleOk(s.battle)) out.push('結果的比賽種子不符')
+      else {
+        // 結果必須是這支隊伍、這個種子真的打出來的那場
+        const r = simulate(lineupOf(s), opponentFor(s.stage), s.battle!.seed)
+        if (r.us !== last.us || r.them !== last.them || r.win !== last.win) out.push('結果與重算的比賽不符')
+      }
+      break
+    }
+    case 'cleared':
+      if (wins !== STAGES || !last?.win || s.stage !== STAGES) out.push('破關紀錄不符')
+      if (s.battle) out.push('不該有進行中的比賽')
+      break
+    case 'failed':
+      if (s.lives !== 0 || !last || last.win || s.stage !== stage) out.push('失敗紀錄不符')
+      if (s.battle) out.push('不該有進行中的比賽')
+      break
+  }
   return out
 }
