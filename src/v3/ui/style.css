@@ -228,7 +228,7 @@ details.more summary { cursor: pointer; min-height: 44px; display: flex; align-i
 .hero { position: relative; overflow: hidden; text-align: center; padding: 16px 8px 12px; border-radius: 16px; border: 3px solid var(--ink); }
 .hero.win { background: radial-gradient(circle at 50% 30%, #3B4B9B, #1F2552 70%); }
 .hero.lose { background: linear-gradient(#2A2D45, #1B1D2E); }
-.hero .big { font-size: 46px; font-weight: 900; color: var(--gold); text-shadow: 4px 4px 0 var(--ink); animation: pop .5s ease-out both; }
+.hero .big { font-size: 46px; font-weight: 900; color: var(--gold); text-shadow: 4px 4px 0 var(--ink); animation: bannerpop .5s ease-out both; }
 .hero.lose .big { color: #C9CED8; }
 .hero .score { font-size: 28px; margin-top: 4px; } .hero .score .us { color: #7FB2FF; } .hero .score .them { color: #FF8A6B; }
 .hero .sub { color: var(--mute); font-size: 13px; margin-top: 6px; }
