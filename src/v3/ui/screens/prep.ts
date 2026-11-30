@@ -53,7 +53,8 @@ export function lineupScreen(s: RunState, sel: Slot | null): string {
   }).join('')
   const w = wasted(s.team)
   return `<section class="screen lineup" data-screen="lineup">
-    <div class="head"><h2>陣容配置</h2><span class="sub">${sel ? `已選 ${SLOT_NAME[sel]}：再點另一個位置互換，或從替補換人` : '點一個位置，再點另一個位置互換'}</span></div>
+    <div class="head"><h2>陣容配置</h2></div>
+    <div class="pick-hint ${sel ? 'on' : ''}" role="status">${sel ? `已選 <b>${SLOT_NAME[sel]}・${esc(PLAYERS[s.team.slots[sel]].name)}</b>：點另一個位置互換，或從替補換人；再點一次取消` : '點一個位置選取球員，再點另一個位置互換'}</div>
     <div class="field">${field}</div>
     ${w.length ? `<div class="warn">${w.map((x) => '⚠ ' + esc(x.text)).join('<br>')}</div>` : ''}
     <div class="cols">

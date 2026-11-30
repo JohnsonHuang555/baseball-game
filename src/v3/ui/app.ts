@@ -1,10 +1,13 @@
 // V3 畫面控制：持有征途狀態與畫面暫存（選中的卡、選中的位置、播放進度），每次操作後存檔並重畫
 import { PLAYERS, SLOT_NAME, SLOTS, STAGES, START_LIVES, type Slot } from '../domain/data'
-import { BEAT_MS, beats } from '../domain/playback'
+import { beats } from '../domain/playback'
+import type { MatchResult } from '../domain/sim'
+import { PlaybackController } from './battle/controller'
+import { scenesOf } from './battle/present'
+import { BattleView } from './battle/view'
 import { currentMatch, lineupOf, opponentFor, type Command, type RunState } from '../application/run'
 import { createRunService, RunService, tokenOf, type LockManagerLike, type Outcome, type Snapshot } from '../application/runService'
 import { V3_SAVE_KEY, type KV } from '../infrastructure/save'
-import { battleLog, battleScreen, type Playback } from './screens/battle'
 import { draftScreen } from './screens/draft'
 import { lineupScreen, prepScreen } from './screens/prep'
 import { endScreen, resultScreen } from './screens/result'
@@ -49,26 +52,30 @@ export function mountV3(root: HTMLElement, opts: MountOptions): V3App {
   let view: 'title' | 'run' | 'lineup' = 'title'
   let selectedCard: string | null = null
   let selectedSlot: Slot | null = null
-  let play: Playback | null = null
-  let timer: unknown = null
+  /** 目前這場比賽的播放（模擬結果在開賽時就固定，播放只決定什麼時候顯示什麼） */
+  let play: { seed: number; result: MatchResult; controller: PlaybackController; view: BattleView | null } | null = null
   let toast = ''
   let toastKind: 'info' | 'error' = 'error'
   let pending: Promise<void> = Promise.resolve()
   let busy = false
+  /** 上一次畫的是哪個畫面：換畫面時才播放進場動畫（同一畫面內的更新不閃爍） */
+  let lastScreen = ''
 
-  const stopTimer = () => { if (timer !== null) clearT(timer); timer = null }
-  const schedule = () => {
-    stopTimer()
-    if (!play || opts.autoplay === false || play.idx >= play.beats.length - 1) return
-    timer = setT(() => { timer = null; if (play) { play.idx++; render(); schedule() } }, BEAT_MS / play.speed)
-  }
+  const stopPlayback = () => { play?.view?.destroy(); play?.controller.destroy(); play = null }
   const ensurePlayback = () => {
     if (s?.phase === 'battle' && (!play || play.seed !== s.battle!.seed)) {
+      stopPlayback()
       const result = currentMatch(s)!
-      play = { beats: beats(result), idx: 0, speed: 1, result, seed: s.battle!.seed }
-      schedule()
+      const opp = opponentFor(s.stage)
+      const scenes = scenesOf(beats(result), { defense: { P: s.team.slots.P, C: s.team.slots.C, IF: s.team.slots.IF, OF: s.team.slots.OF }, oppShort: opp.short, lastIndex: result.events.length - 1 })
+      const p: NonNullable<typeof play> = {
+        seed: s.battle!.seed, result, view: null,
+        controller: new PlaybackController(scenes, { set: setT, clear: clearT }, (c) => p.view?.update(c), opts.autoplay !== false),
+      }
+      play = p
+      p.controller.start()
     }
-    if (s?.phase !== 'battle') { play = null; stopTimer() }
+    if (s?.phase !== 'battle') stopPlayback()
   }
   const say = (text: string, kind: 'info' | 'error' = 'error') => { toast = text; toastKind = kind }
 
@@ -117,7 +124,7 @@ export function mountV3(root: HTMLElement, opts: MountOptions): V3App {
   }
   const run = (cmd: Command) => { if (s) { const token = tokenOf(s); submit(() => service.execute(token, cmd), cmd) } }
 
-  const LOCAL = new Set(['select', 'lineup', 'done', 'speed', 'skip', 'home', 'resume'])
+  const LOCAL = new Set(['select', 'lineup', 'done', 'speed', 'pause', 'skip', 'home', 'resume'])
   const onClick = (ev: Event) => {
     const el = (ev.target as HTMLElement).closest<HTMLElement>('[data-act]')
     if (!el || (el as HTMLButtonElement).disabled) return
@@ -136,7 +143,7 @@ export function mountV3(root: HTMLElement, opts: MountOptions): V3App {
         return
       }
       case 'home':
-        stopTimer(); play = null; snap = service.read(); s = null; view = 'title'; toast = ''; render(); return
+        stopPlayback(); snap = service.read(); s = null; view = 'title'; toast = ''; render(); return
       case 'select': selectedCard = el.dataset.id!; render(); return
       case 'pick': if (selectedCard) run({ type: 'pick', cardId: selectedCard }); return
       case 'lineup': view = 'lineup'; render(); return
@@ -153,8 +160,9 @@ export function mountV3(root: HTMLElement, opts: MountOptions): V3App {
       case 'bench': if (selectedSlot) { const slot = selectedSlot; selectedSlot = null; run({ type: 'benchIn', slot, playerId: el.dataset.id! }) } return
       case 'up': case 'down': { const i = Number(el.dataset.i); run({ type: 'moveOrder', from: i, to: act === 'up' ? i - 1 : i + 1 }); return }
       case 'start': run({ type: 'start' }); return
-      case 'speed': if (play) { play.speed = play.speed === 1 ? 2 : play.speed === 2 ? 4 : 1; schedule(); render() } return
-      case 'skip': if (play) { play.idx = play.beats.length - 1; stopTimer(); render() } return
+      case 'speed': if (play) { const x = Number(el.dataset.speed); if (x === 1 || x === 2 || x === 4) play.controller.setSpeed(x); else play.controller.cycleSpeed() } return
+      case 'pause': play?.controller.togglePause(); return
+      case 'skip': play?.controller.skip(); return
       case 'finish': run({ type: 'finish' }); return
       case 'next': run({ type: 'next' }); return
     }
@@ -182,7 +190,7 @@ export function mountV3(root: HTMLElement, opts: MountOptions): V3App {
     return `<div class="px side-h">TEAM</div><ul class="team-list">${rows}</ul><div class="px side-h">SYNERGY</div>${synergyList(l, { compact: true })}`
   }
   function sideRight(st: RunState): string {
-    if (play) return battleLog(play)
+    if (play) return '<div id="v3-log"></div>'
     const opp = opponentFor(st.stage)
     return `<div class="px side-h">ROUTE</div><ol class="route-list">${[1, 2, 3].map((n) => {
       const rec = st.records.filter((r) => r.stage === n)
@@ -196,7 +204,7 @@ export function mountV3(root: HTMLElement, opts: MountOptions): V3App {
     switch (st.phase) {
       case 'draft': return draftScreen(st, selectedCard)
       case 'prep': return prepScreen(st)
-      case 'battle': return battleScreen(st, play!)
+      case 'battle': return '<div class="battle-host"></div>'
       case 'result': return resultScreen(st)
       default: return endScreen(st)
     }
@@ -204,10 +212,15 @@ export function mountV3(root: HTMLElement, opts: MountOptions): V3App {
 
   function render() {
     if (view === 'title' || !s) {
+      lastScreen = 'title'
+      play?.view?.destroy()
       root.innerHTML = `<div class="v3-app solo" aria-busy="${busy}"><main class="main">${toast ? `<div class="toast ${toastKind}" role="alert">${esc(toast)}</div>` : ''}${titleScreen(snap, { readOnly: !service.crossTab, busy })}</main></div>`
       return
     }
     const st = s
+    const screenKey = (view === 'lineup' && st.phase === 'prep' ? 'lineup' : st.phase) + ':' + st.stage + ':' + st.attempt
+    const enter = screenKey !== lastScreen
+    lastScreen = screenKey
     const route = Array.from({ length: STAGES }, (_, i) => {
       const n = i + 1
       const won = st.records.some((r) => r.stage === n && r.win)
@@ -220,10 +233,15 @@ export function mountV3(root: HTMLElement, opts: MountOptions): V3App {
           <span class="saved ${toastKind === 'error' && toast ? 'bad' : ''}">${busy ? '保存中…' : toastKind === 'error' && toast ? '上一個操作沒有保存' : '已自動保存'}</span>
           <button class="icon" data-act="home" aria-label="回標題（進度已保存）">⏸</button></header>
         ${toast ? `<div class="toast ${toastKind}" role="alert">${esc(toast)}</div>` : ''}
-        ${screen(st)}
+        <div class="screen-wrap${enter ? ' enter' : ''}">${screen(st)}</div>
       </main>
       <aside class="side right">${sideRight(st)}</aside>
     </div>`
+    // 戰鬥畫面由 BattleView 自己畫、自己更新（播放進度保存在控制器，重畫不會從頭播放）
+    play?.view?.destroy()
+    const host = root.querySelector<HTMLElement>('.battle-host')
+    if (play && host) play.view = new BattleView(host, play.controller, { opp: opponentFor(st.stage), logHost: root.querySelector<HTMLElement>('#v3-log') })
+    else if (play) play.view = null
   }
 
   root.addEventListener('click', onClick)
@@ -236,6 +254,6 @@ export function mountV3(root: HTMLElement, opts: MountOptions): V3App {
     render,
     idle: () => pending,
     sync,
-    destroy: () => { stopTimer(); root.removeEventListener('click', onClick); if (watch) window.removeEventListener('storage', onStorage) },
+    destroy: () => { stopPlayback(); root.removeEventListener('click', onClick); if (watch) window.removeEventListener('storage', onStorage) },
   }
 }

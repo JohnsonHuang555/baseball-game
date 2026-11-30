@@ -82,7 +82,8 @@ function summarize(ps: Piece[]): Extract<Beat, { type: 'summary' }> {
     const walks = p.events.filter((e) => e.kind === 'bb' || e.kind === 'error').length
     const how = [hits ? hits + ' 支安打' : '', walks ? walks + ' 次保送或失誤上壘' : ''].filter(Boolean).join('、')
     const r = runsOf(p)
-    text = r ? `${p.label}：${who}${how ? '靠 ' + how : ''}取得 ${r} 分` : how ? `${p.label}：${who}有 ${how}，沒有得分` : `${p.label}：${who}沒有人上壘`
+    const outs = p.events[p.events.length - 1].outsAfter - p.events[0].outsBefore
+    text = r ? `${p.label}：${who}${how ? '靠 ' + how : ''}取得 ${r} 分` : how ? `${p.label}：${who}有 ${how}，沒有得分` : `${p.label}：${who} ${outs} 人出局${p.events[p.events.length - 1].outsAfter >= 3 ? '，攻守交換' : ''}`
   } else {
     text = `${label}：${runs.us || runs.them ? `我方 ${runs.us} 分、對手 ${runs.them} 分` : '雙方都沒有得分'}`
   }
